@@ -25,3 +25,18 @@ def detail(job_id: int, _user=Depends(allow())):
     if row is None:
         raise DomainError(404, "Job not found")
     return row
+
+
+@router.post("/jobs/{job_id}/retry", status_code=202)
+def retry(job_id: int, _user=Depends(allow("operator"))):
+    with transaction() as conn:
+        job = conn.execute(
+            "SELECT id, kind, payload FROM jobs WHERE id=%s", (job_id,)
+        ).fetchone()
+        if job is None:
+            raise DomainError(404, "Job not found")
+        payload = dict(job["payload"] or {})
+        payload.setdefault("rerun", True)
+        new_job = enqueue(conn, job["kind"], payload)
+    return {"id": new_job["id"], "kind": new_job["kind"],
+            "status": new_job["status"], "retried_from": job_id}
